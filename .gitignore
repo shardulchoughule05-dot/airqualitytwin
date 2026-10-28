@@ -1,0 +1,43 @@
+# Environment variables and secrets
+.env
+*.env
+!.env.example
+
+# Node dependencies and build outputs
+node_modules/
+dist/
+build/
+.npm/
+
+# Python, Bytecode, Virtual Environments & Testing
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+ENV/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs and runtime files
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.sqlite3
+
+# ML models and artifacts that can be regenerated via train_model.py
+*.joblib
+*.pkl
+backend/app/ml/aura_model.joblib
+
+# Operating System and IDE metadata
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.sw?
