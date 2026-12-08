@@ -20,7 +20,7 @@ SELECT
     sr.recorded_at,
     sr.pm25,
     sr.pm10,
-    sr.no2,
+    sr.no2,                       
     sr.aqi
 FROM zones z
 INNER JOIN sensor_nodes sn ON z.zone_id = sn.zone_id

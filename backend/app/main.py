@@ -16,6 +16,9 @@ from app.ml.model import get_or_load_model
 from app.routes.telemetry import router as telemetry_router
 from app.routes.simulation import router as simulation_router
 from app.routes.system import router as system_router
+from app.routes.auth import router as auth_router
+from app.routes.analytics import router as analytics_router
+from app.routes.admin import router as admin_router
 
 # Configure structured logging
 logging.basicConfig(
@@ -75,9 +78,12 @@ app.add_middleware(
 )
 
 # Include API Routers
+app.include_router(auth_router)
 app.include_router(telemetry_router)
 app.include_router(simulation_router)
 app.include_router(system_router)
+app.include_router(analytics_router)
+app.include_router(admin_router)
 
 @app.get("/", tags=["Health"])
 def health_check():

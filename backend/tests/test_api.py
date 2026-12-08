@@ -10,6 +10,13 @@ from app.ml.model import predict_scenario
 
 client = TestClient(app)
 
+def get_auth_headers():
+    res = client.post("/api/auth/login", json={"username": "admin", "password": "Admin@123"})
+    if res.status_code == 200:
+        token = res.json()["access_token"]
+        return {"Authorization": f"Bearer {token}"}
+    return {}
+
 def test_root_endpoint():
     response = client.get("/")
     assert response.status_code == 200
@@ -18,44 +25,45 @@ def test_root_endpoint():
     assert "AURA-Twin" in data["system"]
 
 def test_get_city_summary():
-    response = client.get("/api/summary")
-    assert response.status_code in (200, 500)
-    if response.status_code == 200:
-        data = response.json()
-        assert "active_virtual_nodes" in data
-        assert "avg_city_aqi" in data
-        assert "aqi_category" in data
+    headers = get_auth_headers()
+    response = client.get("/api/summary", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert "active_virtual_nodes" in data
+    assert "avg_city_aqi" in data
+    assert "aqi_category" in data
 
 def test_get_zones():
-    response = client.get("/api/zones")
-    assert response.status_code in (200, 500)
-    if response.status_code == 200:
-        data = response.json()
-        assert isinstance(data, list)
-        if len(data) > 0:
-            first = data[0]
-            assert "node_id" in first
-            assert "zone_id" in first
-            assert "aqi" in first
-            assert "aqi_band" in first
+    headers = get_auth_headers()
+    response = client.get("/api/zones", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    if len(data) > 0:
+        first = data[0]
+        assert "node_id" in first
+        assert "zone_id" in first
+        assert "aqi" in first
+        assert "aqi_band" in first
 
 def test_get_latest_readings():
-    response = client.get("/api/readings/latest?limit=5")
-    assert response.status_code in (200, 500)
-    if response.status_code == 200:
-        data = response.json()
-        assert isinstance(data, list)
-        assert len(data) <= 5
+    headers = get_auth_headers()
+    response = client.get("/api/readings/latest?limit=5", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
+    assert len(data) <= 5
 
 def test_get_alerts():
-    response = client.get("/api/alerts?limit=5")
-    assert response.status_code in (200, 500)
-    if response.status_code == 200:
-        data = response.json()
-        assert isinstance(data, list)
+    headers = get_auth_headers()
+    response = client.get("/api/alerts?limit=5", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert isinstance(data, list)
 
 def test_get_db_stats():
-    response = client.get("/api/db-stats")
+    headers = get_auth_headers()
+    response = client.get("/api/db-stats", headers=headers)
     assert response.status_code == 200
     data = response.json()
     assert "threads_connected" in data
@@ -83,15 +91,16 @@ def test_ml_scenario_prediction_unit():
     assert len(result["zone_results"]) == 3
 
 def test_trigger_spike_endpoint():
-    response = client.post("/api/spike/ZONE-IND-01")
-    assert response.status_code in (200, 500)
-    if response.status_code == 200:
-        data = response.json()
-        assert data["status"] == "success"
-        assert data["data"]["aqi"] > 200
+    headers = get_auth_headers()
+    response = client.post("/api/spike/ZONE-IND-01", headers=headers)
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "success"
+    assert data["data"]["aqi"] > 200
 
 def test_last_trigger_sql_endpoint():
-    response = client.get("/api/demo/last-trigger-sql")
+    headers = get_auth_headers()
+    response = client.get("/api/demo/last-trigger-sql", headers=headers)
     assert response.status_code == 200
     data = response.json()
     assert "check_aqi_threshold" in data["trigger_name"]

@@ -211,6 +211,9 @@ Get-Content database/triggers.sql -Raw | & $mysql -u root "-p$pwd"
 Get-Content database/views.sql -Raw | & $mysql -u root "-p$pwd"
 Get-Content database/procedures.sql -Raw | & $mysql -u root "-p$pwd"
 Get-Content database/seed.sql -Raw | & $mysql -u root "-p$pwd"
+Get-Content database/auth_schema.sql -Raw | & $mysql -u root "-p$pwd"
+Get-Content database/auth_seed.sql -Raw | & $mysql -u root "-p$pwd"
+Get-Content database/platform_extensions.sql -Raw | & $mysql -u root "-p$pwd"
 ```
 
 #### Linux / macOS / Bash:
@@ -220,6 +223,9 @@ mysql -u root -p < database/triggers.sql
 mysql -u root -p < database/views.sql
 mysql -u root -p < database/procedures.sql
 mysql -u root -p < database/seed.sql
+mysql -u root -p < database/auth_schema.sql
+mysql -u root -p < database/auth_seed.sql
+mysql -u root -p < database/platform_extensions.sql
 ```
 
 > **Execution Order is Critical**:
@@ -228,6 +234,9 @@ mysql -u root -p < database/seed.sql
 > 3. `views.sql` (Builds window function and analytical views)
 > 4. `procedures.sql` (Compiles stored procedures and scheduled event)
 > 5. `seed.sql` (Populates zones, sensor nodes, and 24-hour diurnal readings)
+> 6. `auth_schema.sql` (Creates RBAC `roles`, `users`, `auth_audit_log`, `v_user_roles`, and security triggers/procedures)
+> 7. `auth_seed.sql` (Seeds default `admin`, `analyst`, and `viewer` accounts)
+> 8. `platform_extensions.sql` (Creates `settings`, dynamic `check_aqi_threshold`, `trg_settings_update_audit`, `v_admin_overview`, and `sp_export_readings`)
 
 ---
 
@@ -332,3 +341,33 @@ For oral examination and defense:
 5. **4:00 - 5:00**: Open [`database/demo_queries.sql`](database/demo_queries.sql) and show Query 5 (Moving average `AVG() OVER`), Query 6 (Spike detection `LAG()`), and Query 12/13 (`EXPLAIN` demonstrating the `idx_sensor_time` range scan).
 
 Refer to [`docs/VIVA_DEMO_SCRIPT.md`](docs/VIVA_DEMO_SCRIPT.md) for the full word-for-word transcript and examiner Q&A answers.
+
+---
+
+## 🛡️ Role-Based Experiences & Page Matrix
+
+AURA-Twin provides three distinct role experiences backed by both React Router guards and FastAPI `require_role(...)` enforcement:
+
+| Role | Accent & Layout | Header Banner | Home Route | Accessible Pages |
+| :--- | :--- | :--- | :--- | :--- |
+| **Viewer** (`viewer` / `Viewer@123`) | **Emerald** · Spacious citizen cards, large text, no dense tables | `Public air quality view` | `/viewer/home` | `/viewer/home` (Citizen Home), `/viewer/zones` (Zones Map), `/viewer/health-advice` (Health Advice), `/viewer/aqi-guide` (CPCB AQI Guide), `/viewer/alerts` (Read-Only Active Alerts) |
+| **Analyst** (`analyst` / `Analyst@123`) | **Cyan** · Dense analytics layout with charts, filters & tables | `Analytics workspace` | `/analyst/workspace` | `/analyst/workspace` (KPIs, Rolling Avg, Zone Comparison), `/analyst/simulator` (What-If + History & Re-run), `/analyst/analytics` (Heatmap, Worst Hour, Zone Ranking), `/analyst/labs` (Saved Read-Only SQL & Index Lab), `/analyst/alerts` (Alert Center + Acknowledge), `/analyst/export` (CSV Data Export) |
+| **Admin** (`admin` / `Admin@123`) | **Amber / Violet** · Control-room layout with status tiles & action bars | `Administration console` | `/admin/console` | `/admin/console` (Overview & Audit Tail), `/admin/users` (Users & Searchable Audit Log), `/admin/labs` (Transaction & Trigger Lab), `/admin/simulator` (Stream Pause/Resume & Zone Spikes), `/admin/schema` (Schema Explorer & `mysqldump` Backup), `/admin/settings` (Dynamic `alert_threshold`) |
+
+---
+
+## 🎭 Multi-Role End-to-End Demo Script
+
+1. **Viewer Experience (`viewer` / `Viewer@123`)**:
+   - Sign in on the login screen; confirm redirect to `/viewer/home` with the **Emerald** sidebar and **"Public air quality view"** banner.
+   - Review the spacious zone cards with plain-language health messages, open **Zones**, **Health Advice**, **AQI Guide**, and **Alerts** (confirm no Acknowledge button is shown).
+   - Manually navigate to `/admin/console` in the address bar and confirm the **Access Denied** page appears. Sign out.
+2. **Analyst Experience (`analyst` / `Analyst@123`)**:
+   - Sign in; confirm redirect to `/analyst/workspace` with the **Cyan** sidebar and **"Analytics workspace"** banner.
+   - Inspect the KPI strip, PM2.5 + AQI + rolling average chart, run a What-If scenario and compare/re-run past scenarios in **What-If Simulator**, inspect window-function rankings and hourly heatmaps in **Analytics**, execute saved queries and `EXPLAIN` benchmarks in **SQL & Index Lab**, filter/acknowledge an alert in **Alert Center**, and download a CSV in **Data Export**.
+   - Manually navigate to `/admin/settings` and confirm **Access Denied**. Sign out.
+3. **Admin Experience (`admin` / `Admin@123`)**:
+   - Sign in; confirm redirect to `/admin/console` with the **Amber/Violet** sidebar and **"Administration console"** banner.
+   - Verify live `v_admin_overview` status tiles, role counts, and last 10 audit events.
+   - Open **Settings**, lower `alert_threshold` (e.g. `150`), save, then open **Simulator Control** and trigger a zone spike or inspect **Users & Audit Log** to confirm `SETTING_CHANGED:alert_threshold` was logged automatically by MySQL trigger.
+   - Open **Schema & Backup**, inspect tables/triggers/views/procedures/events, and click **Create mysqldump Backup**. Restore `alert_threshold` to `200` when done.

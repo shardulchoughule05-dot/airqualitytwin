@@ -10,7 +10,13 @@ export function useSseStream({ onTelemetry, onAlert, onSpike, onConnectionChange
     let retryTimer = null;
 
     const connect = () => {
-      const streamUrl = `${API_BASE}/stream`;
+      // EventSource does not support custom Authorization headers,
+      // so we pass the JWT as a ?token= query parameter.
+      const token = localStorage.getItem('aura_token');
+      const streamUrl = token
+        ? `${API_BASE}/stream?token=${encodeURIComponent(token)}`
+        : `${API_BASE}/stream`;
+
       const es = new EventSource(streamUrl);
       eventSourceRef.current = es;
 
@@ -19,7 +25,7 @@ export function useSseStream({ onTelemetry, onAlert, onSpike, onConnectionChange
         if (onConnectionChange) onConnectionChange(true);
       };
 
-      es.addEventListener('connect', (e) => {
+      es.addEventListener('connect', () => {
         if (!active) return;
         if (onConnectionChange) onConnectionChange(true);
       });
@@ -54,11 +60,11 @@ export function useSseStream({ onTelemetry, onAlert, onSpike, onConnectionChange
         }
       });
 
-      es.onerror = (err) => {
+      es.onerror = () => {
         if (!active) return;
         if (onConnectionChange) onConnectionChange(false);
         es.close();
-        // Exponential backoff or retry after 3 seconds
+        // Retry after 3 seconds
         retryTimer = setTimeout(() => {
           if (active) connect();
         }, 3000);

@@ -41,3 +41,6 @@ Thumbs.db
 .idea/
 .vscode/
 *.sw?
+
+# Database backups generated from Admin Schema & Backup page
+backups/

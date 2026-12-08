@@ -1,10 +1,19 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
+import { BrowserRouter } from 'react-router-dom';
 import App from './App.jsx';
+import { AuthProvider } from './context/AuthContext.jsx';
+import { TelemetryProvider } from './context/TelemetryContext.jsx';
 import './index.css';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <App />
+    <BrowserRouter>
+      <AuthProvider>
+        <TelemetryProvider>
+          <App />
+        </TelemetryProvider>
+      </AuthProvider>
+    </BrowserRouter>
   </React.StrictMode>,
 );

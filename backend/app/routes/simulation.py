@@ -6,9 +6,10 @@ Interacts with the Scikit-Learn Regression Model and executes ACID stored proced
 import json
 from typing import List, Optional
 from pydantic import BaseModel, Field
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from app.db import execute_query, execute_procedure
 from app.ml.model import predict_scenario
+from app.auth import require_role
 
 router = APIRouter(prefix="/api", tags=["Simulation"])
 
@@ -17,7 +18,10 @@ class SimulationRequest(BaseModel):
     industrial_cap: float = Field(40.0, ge=0.0, le=100.0, description="Industrial emissions cap percentage [0-100]")
 
 @router.post("/simulate")
-def run_simulation(req: SimulationRequest):
+def run_simulation(
+    req: SimulationRequest,
+    current_user: dict = Depends(require_role("analyst", "admin"))
+):
     """
     Executes an AI-powered What-If environmental policy simulation:
       1. Fetches current baseline AQI per zone from MySQL view v_latest_node_status.
@@ -92,10 +96,14 @@ def run_simulation(req: SimulationRequest):
         raise HTTPException(status_code=500, detail=f"Simulation execution failed: {str(e)}")
 
 @router.get("/simulation/history")
-def get_simulation_history(limit: int = 5):
+def get_simulation_history(
+    limit: int = 20,
+    current_user: dict = Depends(require_role("analyst", "admin"))
+):
     """
-    Returns historical simulation runs and their recorded impacts from simulation_runs table.
+    Returns historical simulation runs and per-zone breakdowns from simulation_runs and simulation_zone_results.
     """
+    safe_limit = max(1, min(limit, 50))
     try:
         sql = """
         SELECT
@@ -104,13 +112,36 @@ def get_simulation_history(limit: int = 5):
             sr.industrial_cap_pct,
             sr.baseline_avg_aqi,
             sr.predicted_avg_aqi,
-            ROUND(((sr.baseline_avg_aqi - sr.predicted_avg_aqi) / sr.baseline_avg_aqi) * 100, 1) AS improvement_pct,
-            DATE_FORMAT(sr.created_at, '%Y-%m-%d %H:%M:%S') AS created_at
+            ROUND(((sr.baseline_avg_aqi - sr.predicted_avg_aqi) / NULLIF(sr.baseline_avg_aqi, 0)) * 100, 1) AS improvement_pct,
+            DATE_FORMAT(sr.created_at, '%Y-%m-%d %H:%i:%S') AS created_at
         FROM simulation_runs sr
-        ORDER BY sr.created_at DESC
+        ORDER BY sr.created_at DESC, sr.run_id DESC
         LIMIT %s
         """
-        rows = execute_query(sql, (limit,), audit_name="get_sim_history")
+        rows = execute_query(sql, (safe_limit,), audit_name="get_sim_history")
+        if rows:
+            run_ids = [r["run_id"] for r in rows]
+            placeholders = ", ".join(["%s"] * len(run_ids))
+            zone_rows = execute_query(
+                f"""
+                SELECT
+                    szr.run_id,
+                    szr.zone_id,
+                    z.zone_name,
+                    szr.baseline_aqi,
+                    szr.predicted_aqi
+                FROM simulation_zone_results szr
+                JOIN zones z ON szr.zone_id = z.zone_id
+                WHERE szr.run_id IN ({placeholders})
+                ORDER BY szr.run_id DESC, szr.zone_id ASC
+                """,
+                tuple(run_ids),
+            )
+            by_run = {}
+            for zr in zone_rows:
+                by_run.setdefault(zr["run_id"], []).append(zr)
+            for r in rows:
+                r["zone_results"] = by_run.get(r["run_id"], [])
         return rows
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Database error in get_simulation_history: {str(e)}")

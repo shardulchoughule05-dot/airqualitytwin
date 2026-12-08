@@ -5,6 +5,7 @@ firing triggers, and broadcasting updates via Server-Sent Events (SSE).
 """
 
 import asyncio
+import math
 import random
 import logging
 import json
@@ -63,6 +64,20 @@ class TelemetrySimulator:
             "VALUES (NEW.reading_id, NEW.node_id, NEW.aqi, IF(NEW.aqi > 300, 'critical', 'high'), NEW.recorded_at, FALSE);"
         )
         self.tick_count: int = 0
+
+    def get_alert_threshold(self) -> int:
+        """Reads dynamic alert_threshold from settings table (falls back to 200)."""
+        try:
+            row = execute_query(
+                "SELECT setting_value FROM settings WHERE setting_key = %s",
+                ("alert_threshold",),
+                fetchone=True,
+            )
+            if row and str(row["setting_value"]).isdigit():
+                return int(row["setting_value"])
+        except Exception:
+            pass
+        return 200
 
     def start(self):
         """Starts the simulator background task if not already running."""
@@ -185,16 +200,18 @@ class TelemetrySimulator:
                     continue
 
                 self.tick_count += 1
-                # Select one node per tick in round-robin fashion with stochastic noise
-                node_profile = NODE_PROFILES[self.tick_count % len(NODE_PROFILES)]
+                # Select one node per tick in round-robin fashion with smooth wave + stochastic noise
+                idx = self.tick_count % len(NODE_PROFILES)
+                node_profile = NODE_PROFILES[idx]
 
-                drift = random.randint(-8, 8)
-                aqi = max(15, node_profile["base_aqi"] + drift)
-                pm25 = round(aqi * 0.46 + random.uniform(-2, 2), 1)
-                pm10 = round(aqi * 0.82 + random.uniform(-4, 4), 1)
-                no2 = round(node_profile["base_no2"] + random.uniform(-3, 3), 1)
-                temp = round(node_profile["temp"] + random.uniform(-0.5, 0.5), 1)
-                hum = round(node_profile["hum"] + random.uniform(-1.0, 1.0), 1)
+                wave = math.sin(self.tick_count * 0.35 + idx * 1.4) * (18 if idx < 2 else 10)
+                drift = random.randint(-10, 10)
+                aqi = max(18, min(380, int(round(node_profile["base_aqi"] + wave + drift))))
+                pm25 = round(max(5.0, aqi * 0.46 + random.uniform(-3, 3)), 1)
+                pm10 = round(max(10.0, aqi * 0.82 + random.uniform(-5, 5)), 1)
+                no2 = round(max(4.0, node_profile["base_no2"] + wave * 0.25 + random.uniform(-3, 3)), 1)
+                temp = round(node_profile["temp"] + math.sin(self.tick_count * 0.1) * 0.8 + random.uniform(-0.3, 0.3), 1)
+                hum = round(max(20.0, min(95.0, node_profile["hum"] + math.cos(self.tick_count * 0.1) * 2.0 + random.uniform(-1.0, 1.0))), 1)
                 now_dt = datetime.now()
 
                 # INSERT into MySQL.
@@ -238,11 +255,12 @@ class TelemetrySimulator:
                 self._broadcast_event("telemetry", reading_payload)
 
                 # If threshold exceeded, notify about trigger execution
-                if aqi > 200:
+                threshold = self.get_alert_threshold()
+                if aqi > threshold:
                     self.last_trigger_sql = (
-                        f"-- Trigger check_aqi_threshold fired automatically\n"
+                        f"-- Trigger check_aqi_threshold fired automatically (threshold={threshold})\n"
                         f"INSERT INTO alerts (reading_id, node_id, aqi, severity, created_at, acknowledged)\n"
-                        f"VALUES ({reading_id}, '{node_profile['node_id']}', {aqi}, 'critical', '{now_dt.strftime('%Y-%m-%d %H:%M:%S')}', FALSE);"
+                        f"VALUES ({reading_id}, '{node_profile['node_id']}', {aqi}, '{'critical' if aqi > max(threshold + 100, 300) else 'high'}', '{now_dt.strftime('%Y-%m-%d %H:%M:%S')}', FALSE);"
                     )
                     self._broadcast_event("alert", {
                         "reading_id": reading_id,
@@ -250,7 +268,7 @@ class TelemetrySimulator:
                         "zone_name": node_profile["name"],
                         "aqi": aqi,
                         "pm25": pm25,
-                        "severity": "critical" if aqi > 300 else "high",
+                        "severity": "critical" if aqi > max(threshold + 100, 300) else "high",
                         "ts": now_dt.strftime("%H:%M:%S"),
                     })
 

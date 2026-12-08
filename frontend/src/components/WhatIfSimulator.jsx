@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Cpu, Car, Factory, Play, Loader2, TrendingDown, CheckCircle2 } from 'lucide-react';
 import Card from './Card';
 import { aqiBand, api } from '../services/api';
@@ -25,12 +25,19 @@ const Slider = ({ icon: Icon, label, value, onChange, hint }) => (
   </div>
 );
 
-export default function WhatIfSimulator({ zones = [] }) {
+export default function WhatIfSimulator({ zones = [], presetScenario = null, onSimulationComplete }) {
   const [traffic, setTraffic] = useState(30);
   const [industry, setIndustry] = useState(40);
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState(null);
   const [errorMsg, setErrorMsg] = useState(null);
+
+  useEffect(() => {
+    if (presetScenario) {
+      setTraffic(Number(presetScenario.traffic ?? 30));
+      setIndustry(Number(presetScenario.industry ?? 40));
+    }
+  }, [presetScenario]);
 
   // Live client preview based on zone sensitivity weights
   const preview = useMemo(() => {
@@ -63,6 +70,7 @@ export default function WhatIfSimulator({ zones = [] }) {
     try {
       const data = await api.runSimulation(traffic, industry);
       setResult(data);
+      if (onSimulationComplete) onSimulationComplete(data);
     } catch (err) {
       console.error('Error invoking /api/simulate:', err);
       // Fallback to client simulated run if API is momentarily unreachable

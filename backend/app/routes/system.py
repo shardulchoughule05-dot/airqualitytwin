@@ -6,15 +6,16 @@ Provides live MySQL health monitoring, Server-Sent Events (SSE) telemetry pipe, 
 import asyncio
 import json
 from typing import Optional
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request, Depends, Query
 from fastapi.responses import StreamingResponse
 from app.db import get_db_health_metrics, execute_procedure, execute_query
 from app.simulator import simulator_instance
+from app.auth import get_current_user, require_role
 
 router = APIRouter(prefix="/api", tags=["System & Diagnostics"])
 
 @router.get("/db-stats")
-def get_database_health():
+def get_database_health(current_user: dict = Depends(require_role("viewer", "analyst", "admin"))):
     """
     Returns real-time MySQL diagnostic metrics:
       - Active client threads / connections (SHOW STATUS)
@@ -43,9 +44,13 @@ def get_database_health():
         }
 
 @router.get("/stream")
-async def event_stream(request: Request):
+async def event_stream(
+    request: Request,
+    current_user: dict = Depends(get_current_user)
+):
     """
     Server-Sent Events (SSE) endpoint at /api/stream.
+    Requires a valid JWT token passed via header or query parameter ('?token=...').
     Pushes real-time telemetry updates and trigger alert events directly to React clients.
     """
     client_queue = await simulator_instance.subscribe()
@@ -53,7 +58,10 @@ async def event_stream(request: Request):
     async def event_generator():
         try:
             # Yield initial connection confirmation
-            init_msg = json.dumps({"status": "connected", "message": "AURA-Twin Live SSE Stream Active"})
+            init_msg = json.dumps({
+                "status": "connected",
+                "message": f"AURA-Twin Live SSE Stream Active (User: {current_user['username']}, Role: {current_user['role']})"
+            })
             yield f"event: connect\ndata: {init_msg}\n\n"
 
             while True:
@@ -82,25 +90,28 @@ async def event_stream(request: Request):
 
 @router.post("/spike/{zone_id}")
 @router.post("/demo/spike")
-def trigger_pollution_spike(zone_id: Optional[str] = "ZONE-IND-01"):
+def trigger_pollution_spike(
+    zone_id: Optional[str] = "ZONE-IND-01",
+    admin_user: dict = Depends(require_role("admin"))
+):
     """
-    Viva Demo Endpoint:
+    Viva Demo Endpoint: Admin Only
     Forces an acute pollution spike (> 200 AQI) to demonstrate the MySQL check_aqi_threshold trigger firing live.
     """
     try:
         spike_record = simulator_instance.trigger_spike(zone_id)
         return {
             "status": "success",
-            "message": f"Pollution spike successfully simulated for {zone_id}. MySQL trigger check_aqi_threshold invoked.",
+            "message": f"Pollution spike successfully simulated for {zone_id}. MySQL trigger check_aqi_threshold invoked by {admin_user['username']}.",
             "data": spike_record
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Failed to generate pollution spike: {str(e)}")
 
 @router.post("/simulator/toggle")
-def toggle_simulator():
+def toggle_simulator(admin_user: dict = Depends(require_role("admin"))):
     """
-    Toggles the IoT sensor background simulation (pause/resume).
+    Admin Only: Toggles the IoT sensor background simulation (pause/resume).
     """
     new_state = simulator_instance.toggle()
     return {
@@ -110,7 +121,7 @@ def toggle_simulator():
     }
 
 @router.get("/simulator/status")
-def get_simulator_status():
+def get_simulator_status(current_user: dict = Depends(require_role("viewer", "analyst", "admin"))):
     """
     Returns current simulator execution state.
     """
@@ -121,23 +132,27 @@ def get_simulator_status():
     }
 
 @router.get("/demo/last-trigger-sql")
-def get_last_trigger_sql():
+def get_last_trigger_sql(current_user: dict = Depends(require_role("analyst", "admin"))):
     """
-    Viva Demo Endpoint:
+    Viva Demo Endpoint: Permitted for Analysts and Admins
     Returns the exact SQL syntax and runtime parameters of the last executed trigger.
     """
+    threshold = simulator_instance.get_alert_threshold()
     return {
         "trigger_name": "check_aqi_threshold",
         "trigger_timing": "AFTER INSERT ON sensor_readings",
-        "condition": "NEW.aqi > 200",
+        "condition": f"NEW.aqi > {threshold} (from settings.alert_threshold)",
         "sql_executed": simulator_instance.last_trigger_sql,
-        "explanation": "When sensor_readings receives a row with AQI > 200, the MySQL engine automatically creates a row in alerts within the same atomic transaction."
+        "explanation": f"When sensor_readings receives a row with AQI > {threshold}, the MySQL engine reads settings.alert_threshold and automatically creates a row in alerts within the same atomic transaction."
     }
 
 @router.post("/demo/acid-test")
-def test_acid_transaction(simulate_failure: bool = True):
+def test_acid_transaction(
+    simulate_failure: bool = True,
+    admin_user: dict = Depends(require_role("admin"))
+):
     """
-    Viva Demo Endpoint:
+    Viva Demo Endpoint: Admin Only
     Demonstrates ACID transaction rollback using sp_demo_acid_transaction.
     """
     try:
@@ -150,3 +165,4 @@ def test_acid_transaction(simulate_failure: bool = True):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"ACID test failed: {str(e)}")
+

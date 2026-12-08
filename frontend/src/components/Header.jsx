@@ -1,6 +1,7 @@
 import React from 'react';
 import { Radio, Database, AlertTriangle } from 'lucide-react';
 import { aqiBand } from '../services/api';
+import UserMenu from './UserMenu';
 
 export const Metric = ({ label, value, sub, tone = 'text-slate-100' }) => (
   <div className="rounded-lg border border-slate-700/60 bg-slate-800/50 px-4 py-2 transition-all">
@@ -50,10 +51,13 @@ export default function Header({ summary, isDbConnected = true }) {
           </div>
         </div>
 
-        <div className="grid grid-cols-3 gap-3">
-          <Metric label="Active virtual nodes" value={activeNodes} tone="text-cyan-300" />
-          <Metric label="Avg city AQI" value={avgAqi} sub={band.label} tone={band.t} />
-          <Metric label="High-alert zones" value={highAlerts} tone={highAlerts > 0 ? "text-rose-400" : "text-emerald-400"} />
+        <div className="flex items-center gap-3">
+          <div className="grid grid-cols-3 gap-3">
+            <Metric label="Active virtual nodes" value={activeNodes} tone="text-cyan-300" />
+            <Metric label="Avg city AQI" value={avgAqi} sub={band.label} tone={band.t} />
+            <Metric label="High-alert zones" value={highAlerts} tone={highAlerts > 0 ? "text-rose-400" : "text-emerald-400"} />
+          </div>
+          <UserMenu />
         </div>
       </div>
     </header>
